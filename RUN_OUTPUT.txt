@@ -1,0 +1,62 @@
+BACKTEST-LIAR: seed 42, 1000 simulations per test
+
+[fake] My Super Bot on the 'null' market, 1500 bars: 900 rule configurations searched and the best in-sample one reported as 'the strategy'; judged on a market with no predictable structure
+==============================================================================
+Strategy: My Super Bot
+Backtest Return: +79.6%
+Backtest Sharpe: 0.97
+Liar Score: 77/100
+Verdict: OVERFITTED - DO NOT TRADE
+Real Sharpe after correction: -0.51
+------------------------------------------------------------------------------
+  [FAIL] Deflated Sharpe ratio (edge survives N trials): 0.148 (threshold 0.95)
+         900 trial(s) tried; expected best-of-N Sharpe with no edge = 1.48
+  [FAIL] Out-of-sample Sharpe retention: 0.166 (threshold 0.50)
+         in-sample Sharpe 0.97; walk-forward out-of-sample 0.16 over 7 unseen windows
+  [FAIL] Probability of backtest overfitting (CSCV): 0.750 (threshold 0.50)
+         900 variants, 200 CSCV splits
+  [FAIL] Win rate on 1000 surrogate markets: 0.494 (threshold 0.60)
+         chance is 0.50; 1000 fake markets
+  [pass] Share of folds with a positive Sharpe: 1.000 (threshold 0.60)
+         5 sequential folds
+  [pass] Enough data to conclude anything: 1050.000 (threshold 250.00)
+         1050 observations, 864 bars with a position
+  [pass] Look-ahead leak (static scan + point-in-time probe): 0.000 (threshold 0.00)
+         0 critical finding(s), 2 warning(s); prefix stable on 5/5 cuts
+------------------------------------------------------------------------------
+  note: This tool judges a backtest. It cannot detect a strategy that is real today and stops working tomorrow, a leak in a data feed it never sees, or survivorship bias in a price history that was already filtered before it arrived.
+
+Full report: reports/output/fake.md
+
+[real] Trend Follower on the 'trending' market, 4000 bars: a textbook 50/200 trend rule with parameters fixed in advance; judged on a market that does have serial dependence
+==============================================================================
+Strategy: Trend Follower
+Backtest Return: +1606.0%
+Backtest Sharpe: 1.54
+Liar Score: 0/100
+Verdict: LIKELY REAL - STILL VERIFY
+Real Sharpe after correction: 1.54
+------------------------------------------------------------------------------
+  [pass] Deflated Sharpe ratio (edge survives N trials): 1.000 (threshold 0.95)
+         1 trial(s) tried; expected best-of-N Sharpe with no edge = 0.00
+  [pass] Out-of-sample Sharpe retention: 1.053 (threshold 0.50)
+         in-sample Sharpe 1.54; walk-forward out-of-sample 1.62 over 8 unseen windows
+  [pass] Probability of backtest overfitting (CSCV): 0.585 (threshold 0.50)
+         16 variants, 200 CSCV splits -- reported for information, not scored: this run did not choose its parameters with a search, so there is no selection process to judge
+  [pass] Win rate on 1000 surrogate markets: 0.996 (threshold 0.60)
+         chance is 0.50; 1000 fake markets
+  [pass] Share of folds with a positive Sharpe: 0.800 (threshold 0.60)
+         5 sequential folds
+  [pass] Enough data to conclude anything: 2800.000 (threshold 250.00)
+         2800 observations, 2581 bars with a position
+  [pass] Look-ahead leak (static scan + point-in-time probe): 0.000 (threshold 0.00)
+         0 critical finding(s), 0 warning(s); prefix stable on 5/5 cuts
+------------------------------------------------------------------------------
+  note: This tool judges a backtest. It cannot detect a strategy that is real today and stops working tomorrow, a leak in a data feed it never sees, or survivorship bias in a price history that was already filtered before it arrived.
+
+Full report: reports/output/real.md
+
+Files written:
+  fake: reports/output/fake.md
+  real: reports/output/real.md
+  summary: reports/output/SUMMARY.md
