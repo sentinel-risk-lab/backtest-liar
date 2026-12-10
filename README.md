@@ -1,6 +1,7 @@
 ![A fake bot scores 77/100 OVERFITTED; a real strategy scores 0/100 LIKELY REAL](docs/4-hero.png)
 
 # BACKTEST-LIAR
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/sentinel-risk-lab/backtest-liar/blob/main/notebooks/backtest_liar_demo.ipynb)
 
 ![tests: 87 passed](https://img.shields.io/badge/tests-87%20passed-brightgreen)
 ![python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
