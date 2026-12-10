@@ -1,10 +1,23 @@
+![A fake bot scores 77/100 OVERFITTED; a real strategy scores 0/100 LIKELY REAL](docs/4-hero.png)
+
 # BACKTEST-LIAR
+
+![tests: 87 passed](https://img.shields.io/badge/tests-87%20passed-brightgreen)
+![python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
+![MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
 **A lie detector for trading strategies.** Not a trading bot. A judge.
 
-You have a backtest that says +180% and a Sharpe of 3.2. Before you risk money
-on it, this tool puts it on trial with three tests and prints one number from 0
-to 100 that ends the argument.
+You have a backtest that says +180% and a Sharpe of 3.2. Before you risk money on it, this tool puts it on trial with three tests and prints one number from 0 to 100 that ends the argument.
+
+```bash
+git clone https://github.com/sentinel-risk-lab/BACKTEST-LIAR.git
+cd BACKTEST-LIAR
+pip install -r requirements.txt
+python main.py run          # both examples, about 5 seconds
+```
+
+Two strategies, one pipeline. A bot that searched 900 configurations and reported the best one scores **77/100, OVERFITTED - DO NOT TRADE**. A 50/200 trend rule whose parameters were fixed in advance scores **0/100, LIKELY REAL - STILL VERIFY**.
 
 ```
 Strategy: My Super Bot
