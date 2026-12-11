@@ -35,6 +35,13 @@ built, not because of anything in the market: a parameter search run against
 noise, a rule that was re-run until it worked, a loop that read the next bar.
 This tool finds those three things and tells you which one you are holding.
 
+## See it run
+
+![BACKTEST-LIAR scoring both examples: 77/100 for the searched bot, 0/100 for the fixed-parameter rule](assets/demo.gif)
+
+Fifteen seconds of the real run on a clean checkout: the searched bot with its evidence table, then
+the fixed-parameter rule on a trending market.
+
 ## The three tests
 
 **Test 1: the shuffle test. Did it just memorise the order?**
@@ -324,4 +331,3 @@ MIT licensed. Use it before you fund it, not after.
 
 The tools people already use, and what each one's own docs say it does, quoted row by row:
 [docs/comparison.md](docs/comparison.md).
-
