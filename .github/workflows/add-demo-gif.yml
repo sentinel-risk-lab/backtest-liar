@@ -1,0 +1,20 @@
+name: add-demo-gif
+on: push
+permissions:
+  contents: write
+jobs:
+  add:
+    if: "!contains(github.event.head_commit.message, 'Add demo GIF')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch GIF and commit it
+        run: |
+          mkdir -p assets
+          curl -sSL -o assets/demo.gif "https://github.com/user-attachments/assets/766c4aa5-a1d1-41cc-ac44-f18cd3d83093"
+          ls -l assets/demo.gif
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/demo.gif
+          git commit -m "Add demo GIF (assets/demo.gif)" || exit 0
+          git push
