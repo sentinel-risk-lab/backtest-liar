@@ -57,6 +57,20 @@ Sharpe ratio, because a permutation preserves the mean and the standard
 deviation. `return_order_shuffle` reports that invariance explicitly, and the
 shuffle is used for the question order does affect: the drawdown path.
 
+The shuffle is i.i.d. by default: single returns, drawn without replacement, so
+every kind of serial dependence goes at once, volatility clustering included.
+That is the strongest null, and it is unfair to one kind of honest strategy. An
+edge that comes from regime persistence is judged against a world where regimes
+do not exist, so it can be scored as overfit when it is not. `--block-shuffle`
+rebuilds the path from contiguous blocks instead, using the same moving-block
+scheme as the Sharpe bootstrap, `--block-size` bars long (default
+`ceil(n**(1/3))`). Dependence up to a block survives, and the test asks the
+narrower question: is there structure beyond short-range dependence? Choose the
+block length from the horizon the strategy trades on, not from the result. Too
+long a block and a strategy that memorised a stretch of history can pass; too
+short a block and it is the i.i.d. test again. `--block-size` also sets the
+block length of the Sharpe bootstrap, which was a Python argument before.
+
 **Test 2: the Monte Carlo test. Was it just luck?**
 
 The tool builds 1,000 fake markets with the same behaviour as the real one --
@@ -226,11 +240,12 @@ git clone https://github.com/sentinel-risk-lab/backtest-liar.git
 cd backtest-liar
 pip install -r requirements.txt
 python main.py run                    # both examples, ~5 seconds
-python -m pytest tests -q             # 87 tests
+python -m pytest tests -q             # 99 tests
 ```
 
 `python main.py run --strategy fake`, `--strategy real`, `--json`, `--sims`,
-`--seed` and `--bars` all work. The full console output of the run above is
+`--seed`, `--bars` and `--block-shuffle`/`--block-size` all work. The full
+console output of the run above is
 committed as [`RUN_OUTPUT.txt`](RUN_OUTPUT.txt) and the per-strategy reports as
 `reports/output/*.md`, so you can read the result without installing anything.
 

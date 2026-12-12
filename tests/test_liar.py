@@ -10,6 +10,10 @@ Run them with:  python -m pytest tests -q
 
 from __future__ import annotations
 
+import subprocess
+import sys
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -56,6 +60,7 @@ from reports.report_generator import render_markdown, summary_block
 from strategies import BaseStrategy
 from strategies.example_fake_strategy import ExampleFakeStrategy
 from strategies.example_real_strategy import ExampleRealStrategy
+from main import build_parser
 
 
 # ---------------------------------------------------------------------------
@@ -327,6 +332,144 @@ def test_data_shuffle_cannot_kill_a_peeking_strategy(trending_prices):
     out = mc.data_shuffle_test(PeekingStrategy(), trending_prices, n_sims=100)
     assert out["original_sharpe"] > 1.0
     assert out["shuffled_sharpe_mean"] > 1.0
+
+
+# ---------------------------------------------------------------------------
+# block shuffle: the option that keeps short-range dependence
+# ---------------------------------------------------------------------------
+def _ar1_returns(n: int = 2000, phi: float = 0.6, seed: int = 3) -> np.ndarray:
+    """A return series with real lag-1 dependence, for the resampling tests."""
+    rng = np.random.default_rng(seed)
+    eps = rng.normal(0.0, 0.01, n)
+    r = np.empty(n)
+    r[0] = eps[0]
+    for i in range(1, n):
+        r[i] = phi * r[i - 1] + eps[i]
+    return r
+
+
+def _lag1(x) -> float:
+    a, b = x[:-1] - x.mean(), x[1:] - x.mean()
+    return float(np.corrcoef(a, b)[0, 1])
+
+
+def test_iid_shuffle_removes_serial_dependence():
+    r = _ar1_returns()
+    mc = MonteCarlo(n_sims=100, seed=1)
+    rng = np.random.default_rng(5)
+    assert _lag1(r) > 0.5
+    shuffled = [_lag1(mc.resample_log_returns(r, rng=rng)) for _ in range(30)]
+    assert abs(float(np.mean(shuffled))) < 0.1
+
+
+def test_block_shuffle_keeps_serial_dependence():
+    r = _ar1_returns()
+    mc = MonteCarlo(n_sims=100, seed=1)
+    rng = np.random.default_rng(5)
+    shuffled = [_lag1(mc.resample_log_returns(r, block_shuffle=True, block_size=20, rng=rng))
+                for _ in range(30)]
+    kept = float(np.mean(shuffled))
+    assert kept > 0.4
+    assert kept < _lag1(r) + 0.1
+
+
+def test_block_shuffle_of_one_is_the_iid_shuffle():
+    r = _ar1_returns()
+    mc = MonteCarlo(n_sims=100, seed=1)
+    rng = np.random.default_rng(5)
+    shuffled = [_lag1(mc.resample_log_returns(r, block_shuffle=True, block_size=1, rng=rng))
+                for _ in range(30)]
+    assert abs(float(np.mean(shuffled))) < 0.1
+
+
+def test_a_block_as_long_as_the_series_leaves_it_unchanged():
+    r = _ar1_returns(n=400)
+    mc = MonteCarlo(n_sims=100, seed=1)
+    out = mc.resample_log_returns(r, block_shuffle=True, block_size=r.size,
+                                  rng=np.random.default_rng(5))
+    assert np.allclose(out, r)
+
+
+def test_block_size_must_be_positive():
+    r = _ar1_returns(n=200)
+    mc = MonteCarlo(n_sims=100, seed=1)
+    with pytest.raises(ValueError):
+        mc.resample_log_returns(r, block_shuffle=True, block_size=0,
+                                rng=np.random.default_rng(5))
+    with pytest.raises(ValueError):
+        LiarDetector(n_sims=100, block_size=0)
+
+
+def test_shuffle_test_default_is_still_the_iid_permutation():
+    prices = example_market("trending", n_periods=4000, seed=42)
+    mc = MonteCarlo(n_sims=100, seed=1)
+    default = mc.data_shuffle_test(ExampleRealStrategy(), prices, n_sims=100)
+    explicit = mc.data_shuffle_test(ExampleRealStrategy(), prices, n_sims=100,
+                                   block_shuffle=False)
+    assert default["resampling"] == "iid_permutation"
+    assert default["block_size"] is None
+    assert default == explicit
+    # The number a default run printed before the option existed: opting out
+    # has to leave every existing report exactly as it was.
+    assert default["shuffled_sharpe_mean"] == pytest.approx(0.12393657929075641, rel=1e-9)
+
+
+def test_block_shuffle_keeps_more_of_a_trend_edge_than_iid():
+    prices = example_market("trending", n_periods=4000, seed=42)
+    mc = MonteCarlo(n_sims=100, seed=1)
+    iid = mc.data_shuffle_test(ExampleRealStrategy(), prices, n_sims=100)
+    blocked = mc.data_shuffle_test(ExampleRealStrategy(), prices, n_sims=100,
+                                   block_shuffle=True, block_size=50)
+    assert blocked["resampling"] == "moving_block"
+    assert blocked["block_size"] == 50
+    assert blocked["shuffled_sharpe_mean"] > iid["shuffled_sharpe_mean"]
+    assert blocked["fraction_destroyed"] < iid["fraction_destroyed"]
+
+
+def test_block_shuffle_default_block_is_the_cube_root():
+    prices = example_market("trending", n_periods=4000, seed=42)
+    mc = MonteCarlo(n_sims=100, seed=1)
+    out = mc.data_shuffle_test(ExampleRealStrategy(), prices, n_sims=100, block_shuffle=True)
+    assert out["block_size"] == mc._default_block(prices.size - 1) == 16
+
+
+def test_detector_wires_the_block_option_into_the_shuffle_test():
+    prices = example_market("trending", n_periods=600, seed=42)
+    detector = LiarDetector(n_sims=100, seed=1, block_shuffle=True, block_size=25)
+    out = detector.shuffle_test(ExampleRealStrategy(), prices)
+    assert out["data_shuffle"]["resampling"] == "moving_block"
+    assert out["data_shuffle"]["block_size"] == 25
+
+
+def test_detector_block_size_reaches_the_sharpe_bootstrap():
+    rng = np.random.default_rng(21)
+    returns = rng.normal(0.0005, 0.01, 600)
+    detector = LiarDetector(n_sims=100, seed=1, block_size=30)
+    report = detector.analyze(BacktestResult(strategy_name="t", returns=returns))
+    bootstrap = report["tests"]["monte_carlo_returns"]["sharpe_bootstrap"]
+    assert bootstrap["block_size"] == 30
+
+
+def test_cli_accepts_the_block_flags():
+    parser = build_parser()
+    run = parser.parse_args(["run", "--block-shuffle", "--block-size", "20"])
+    assert run.block_shuffle is True
+    assert run.block_size == 20
+    default = parser.parse_args(["run"])
+    assert default.block_shuffle is False
+    assert default.block_size is None
+    analyse = parser.parse_args(["analyze", "--returns-file", "r.csv", "--block-size", "10"])
+    assert analyse.block_size == 10
+
+
+def test_cli_run_with_block_shuffle_end_to_end():
+    root = Path(__file__).resolve().parents[1]
+    proc = subprocess.run(
+        [sys.executable, "main.py", "run", "--strategy", "real", "--bars", "600",
+         "--sims", "100", "--no-write", "--block-shuffle", "--block-size", "20"],
+        cwd=root, capture_output=True, text=True, timeout=600)
+    assert proc.returncode == 0, proc.stderr
+    assert "moving blocks of returns (20 bars)" in proc.stdout
 
 
 def test_surrogate_win_rate_is_about_half_for_a_fitted_rule_on_noise(null_prices):

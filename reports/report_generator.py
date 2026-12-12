@@ -156,6 +156,12 @@ def render_markdown(report: Dict[str, Any]) -> str:
                      f"(95th percentile {fmt_num(ds['shuffled_sharpe_p95'])}).")
         parts.append(f"- Share of the original Sharpe that shuffling destroyed: "
                      f"{fmt_prob(ds['fraction_destroyed'])}.")
+        if ds.get("resampling") == "moving_block":
+            parts.append(f"- Resampling mode: moving blocks of {ds['block_size']} returns, so "
+                         f"dependence shorter than a block survives. Read the destroyed share as "
+                         f"'structure beyond a {ds['block_size']}-bar block', not as 'structure of "
+                         f"any kind'. A block that is too long lets a memorised stretch of "
+                         f"history pass; one that is too short is close to the i.i.d. test.")
         parts.append(f"- Own-returns shuffle: Sharpe is invariant there "
                      f"({fmt_num(ro['original_sharpe'])} vs shuffled mean "
                      f"{fmt_num(ro['shuffled_sharpe_mean'])}), because a permutation keeps the "

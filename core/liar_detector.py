@@ -278,7 +278,9 @@ class LiarDetector:
                  n_sims: int = 1000, seed: int = 42,
                  thresholds: Optional[Dict[str, Any]] = None,
                  is_fraction: float = 0.70,
-                 n_folds: int = 8) -> None:
+                 n_folds: int = 8,
+                 block_shuffle: bool = False,
+                 block_size: Optional[int] = None) -> None:
         self.periods_per_year = int(periods_per_year)
         self.n_sims = int(n_sims)
         self.seed = int(seed)
@@ -296,6 +298,13 @@ class LiarDetector:
         if n_folds < 2:
             raise ValueError("n_folds must be >= 2")
         self.n_folds = int(n_folds)
+        if block_size is not None and int(block_size) < 1:
+            raise ValueError("block_size must be >= 1")
+        #: Shuffle test mode: i.i.d. permutation by default, moving blocks on
+        #: request. ``block_size`` also sets the block length of the Sharpe
+        #: bootstrap, which is why it is here rather than only on the test.
+        self.block_shuffle = bool(block_shuffle)
+        self.block_size = int(block_size) if block_size is not None else None
         self.mc = MonteCarlo(n_sims=self.n_sims, seed=self.seed,
                              periods_per_year=self.periods_per_year)
         self.leaks = LeakChecker(periods_per_year=self.periods_per_year, seed=self.seed)
@@ -497,8 +506,15 @@ class LiarDetector:
     # the three tests
     # ------------------------------------------------------------------
     def shuffle_test(self, strategy, prices) -> Dict[str, Any]:
-        """Test 1. Shuffle the market, re-run the strategy, see what dies."""
-        shuffled = self.mc.data_shuffle_test(strategy, prices)
+        """Test 1. Shuffle the market, re-run the strategy, see what dies.
+
+        The mode is the detector's (``block_shuffle``, ``block_size``): i.i.d.
+        permutation by default, moving blocks when asked, so a run that does
+        not opt in behaves exactly as it did before the option existed.
+        """
+        shuffled = self.mc.data_shuffle_test(strategy, prices,
+                                             block_shuffle=self.block_shuffle,
+                                             block_size=self.block_size)
         own = self.mc.return_order_shuffle(as_returns(strategy.run(prices)))
         return {"data_shuffle": shuffled, "return_order_shuffle": own}
 
@@ -882,7 +898,7 @@ class LiarDetector:
         # monte carlo on returns (always available) and on the strategy (when given)
         tests["monte_carlo_returns"] = {
             "sign_permutation": mc.sign_permutation_pvalue(r),
-            "sharpe_bootstrap": mc.block_bootstrap_sharpe(r),
+            "sharpe_bootstrap": mc.block_bootstrap_sharpe(r, block_size=self.block_size),
             "drawdown_shuffle": mc.shuffled_drawdown(r),
         }
         if strategy is not None and prices is not None:

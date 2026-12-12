@@ -76,6 +76,13 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--seed", type=int, default=42)
     run.add_argument("--sims", type=int, default=1000,
                      help="surrogate markets and shuffles per test")
+    run.add_argument("--block-shuffle", action="store_true",
+                     help="resample blocks of returns in the shuffle test instead of permuting "
+                          "single returns, so short-range dependence survives; use it when the "
+                          "strategy's edge is regime persistence")
+    run.add_argument("--block-size", type=int, default=None,
+                     help="block length in bars for --block-shuffle and for the Sharpe "
+                          "bootstrap (default ceil(n**(1/3)))")
     run.add_argument("--outdir", default="reports/output")
     run.add_argument("--json", action="store_true", help="print the full report as JSON")
     run.add_argument("--no-write", action="store_true", help="do not write report files")
@@ -93,6 +100,9 @@ def build_parser() -> argparse.ArgumentParser:
                          help="how many variants were tried before this one was picked")
     analyse.add_argument("--name", default=None, help="label for the report")
     analyse.add_argument("--sims", type=int, default=1000)
+    analyse.add_argument("--block-size", type=int, default=None,
+                         help="block length in bars for the Sharpe bootstrap "
+                              "(default ceil(n**(1/3)))")
     analyse.add_argument("--seed", type=int, default=42)
     analyse.add_argument("--outdir", default="reports/output")
     analyse.add_argument("--json", action="store_true")
@@ -122,9 +132,15 @@ def _print_report(report: Dict[str, Any], out_path: Optional[str]) -> None:
 
 def cmd_run(args: argparse.Namespace) -> int:
     names = list(EXAMPLES) if args.strategy == "all" else [args.strategy]
-    detector = LiarDetector(n_sims=args.sims, seed=args.seed)
+    detector = LiarDetector(n_sims=args.sims, seed=args.seed,
+                            block_shuffle=args.block_shuffle,
+                            block_size=args.block_size)
     reports: Dict[str, Dict[str, Any]] = {}
     print(f"BACKTEST-LIAR: seed {args.seed}, {args.sims} simulations per test\n")
+    if args.block_shuffle:
+        print("shuffle test: moving blocks of returns"
+              + (f" ({args.block_size} bars)" if args.block_size else " (default block length)")
+              + ", so short-range dependence survives the resample\n")
     for name in names:
         spec = EXAMPLES[name]
         market_name = args.market or spec["market"]
@@ -167,7 +183,8 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         n_trials=args.n_trials,
         trial_matrix=matrix,
     )
-    detector = LiarDetector(n_sims=args.sims, seed=args.seed)
+    detector = LiarDetector(n_sims=args.sims, seed=args.seed,
+                            block_size=args.block_size)
     report = detector.analyze(result, oos_returns=oos)
     out_path = None
     if not args.no_write:

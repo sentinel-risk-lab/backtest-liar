@@ -22,6 +22,16 @@ Two different things get called "shuffle", and only one of them has power:
     strategy that was reading the future keeps working, because the future is
     still sitting inside the series it reads.
 
+    By default the permutation is i.i.d. -- single returns, drawn without
+    replacement -- so it removes every kind of serial dependence at once,
+    volatility clustering included. ``block_shuffle=True`` rebuilds the path
+    from contiguous blocks of returns instead, using the same moving-block
+    scheme as the Sharpe bootstrap, so dependence shorter than a block
+    survives. The two modes answer different questions and can disagree on a
+    strategy whose edge is regime persistence; the docstring of
+    ``data_shuffle_test`` says what each one assumes and where each one is
+    wrong.
+
 TEST 2 -- THE MONTE CARLO TEST
 ------------------------------
 ``surrogate_market_win_rate``
@@ -96,16 +106,56 @@ class MonteCarlo:
         """
         return max(2, int(np.ceil(n ** (1.0 / 3.0))))
 
+    def _moving_block_indices(self, n: int, block: int,
+                              rng: np.random.Generator,
+                              n_sims: int = 1) -> np.ndarray:
+        """Index matrix of a moving-block resample: (n_sims, n).
+
+        A block is ``block`` contiguous observations starting at a uniformly
+        drawn position. ``ceil(n / block)`` blocks are drawn and the result is
+        cut back to length ``n``, so every position comes from the original
+        series and neighbours inside a block stay neighbours.
+        """
+        block = int(min(max(int(block), 1), n))
+        n_blocks = int(np.ceil(n / block))
+        starts = rng.integers(0, n - block + 1, size=(n_sims, n_blocks))
+        offsets = np.arange(block)
+        idx = (starts[:, :, None] + offsets[None, None, :]).reshape(n_sims, -1)
+        return idx[:, :n]
+
     def block_indices(self, n: int, block_size: Optional[int] = None) -> np.ndarray:
         """Index matrix of a moving-block bootstrap: (n_sims, n)."""
         block = block_size or self._default_block(n)
-        block = int(min(max(block, 1), n))
-        n_blocks = int(np.ceil(n / block))
-        rng = self._rng()
-        starts = rng.integers(0, n - block + 1, size=(self.n_sims, n_blocks))
-        offsets = np.arange(block)
-        idx = (starts[:, :, None] + offsets[None, None, :]).reshape(self.n_sims, -1)
-        return idx[:, :n]
+        return self._moving_block_indices(n, block, self._rng(), self.n_sims)
+
+    def resample_log_returns(self, log_returns, block_shuffle: bool = False,
+                             block_size: Optional[int] = None,
+                             rng: Optional[np.random.Generator] = None) -> np.ndarray:
+        """One resample of a log-return series: i.i.d. or moving blocks.
+
+        ``block_shuffle=False`` (the default) draws single observations without
+        replacement. The marginal distribution of returns is kept exactly and
+        every trace of serial dependence is destroyed: autocorrelation,
+        volatility clustering, trend persistence. That is the strongest null
+        available, and the right one for the question "does this edge need the
+        order of the past at all?".
+
+        ``block_shuffle=True`` rebuilds the series from contiguous blocks of
+        ``block_size`` returns (default ceil(n**(1/3)), the same length the
+        Sharpe bootstrap uses), so dependence up to roughly a block long
+        survives and anything longer than a block does not.
+
+        ``rng`` is used when supplied, so a caller drawing many resamples can
+        keep one stream.
+        """
+        r = np.asarray(log_returns, dtype=float).ravel()
+        rng = rng if rng is not None else self._rng()
+        if not block_shuffle:
+            return rng.permutation(r)
+        if block_size is not None and int(block_size) < 1:
+            raise ValueError("block_size must be >= 1")
+        block = int(block_size) if block_size is not None else self._default_block(r.size)
+        return r[self._moving_block_indices(r.size, block, rng, 1)[0]]
 
     # -- TEST 1a: shuffle the strategy's own returns ----------------------
     def return_order_shuffle(self, returns) -> Dict[str, object]:
@@ -145,19 +195,49 @@ class MonteCarlo:
 
     # -- TEST 1b: shuffle the market, re-run the strategy ------------------
     def data_shuffle_test(self, strategy, prices, n_sims: Optional[int] = None,
-                          min_observations: int = 60) -> Dict[str, object]:
-        """Rebuild the price path from shuffled returns and re-run the strategy.
+                          min_observations: int = 60,
+                          block_shuffle: bool = False,
+                          block_size: Optional[int] = None) -> Dict[str, object]:
+        """Rebuild the price path from resampled returns and re-run the strategy.
 
-        Shuffling the market's returns removes every trace of serial
-        dependence and leaves the marginal distribution of returns untouched.
-        A strategy whose edge comes from predictable structure cannot make
-        money here. One that keeps making money is reading something that
-        shuffling does not remove, and the only thing shuffling does not
-        remove is the strategy's own access to the future.
+        Resampling the market's returns leaves the marginal distribution of
+        returns untouched and changes the order they arrive in. A strategy
+        whose edge comes from predictable structure cannot make money on the
+        resampled paths. One that keeps making money is reading something the
+        resample does not remove, and the thing it never removes is the
+        strategy's own access to the future.
+
+        Two modes, and they answer different questions.
+
+        ``block_shuffle=False`` (default): i.i.d. permutation
+            Each return is drawn independently of the others, so the resampled
+            path loses *all* serial dependence -- autocorrelation, volatility
+            clustering, trend persistence, all of it. This is the strongest
+            null and the right one for "does this edge need the order of the
+            past at all?". What it assumes: a strategy with no genuine
+            dependence should not care about order. Where it is wrong: a
+            strategy whose edge comes from regime persistence is judged
+            against a world in which regimes do not exist, so it can be scored
+            as overfit when it is not. That is a false positive for "liar",
+            and it is a real limitation of this mode rather than a bug in it.
+
+        ``block_shuffle=True``: moving-block resample
+            The path is rebuilt from contiguous blocks of ``block_size``
+            returns (default ceil(n**(1/3)), the same length the Sharpe
+            bootstrap uses), so dependence shorter than a block survives and
+            dependence longer than a block does not. Use it when the
+            strategy's claim is "the market stays in a regime for a while": it
+            asks the narrower question, is there structure beyond short-range
+            dependence? What it assumes: the block length covers the
+            dependence being claimed. Where it is wrong: too short a block and
+            it is nearly the i.i.d. test, still unfair to a regime strategy;
+            too long a block and almost any order survives, so a strategy that
+            memorised a stretch of history can pass. Choose the block length
+            from the horizon the strategy trades on, not from the result.
 
         ``fraction_destroyed`` is the share of the original Sharpe that
         disappears: 1.0 means the edge was entirely dependent on the order of
-        the data, 0.0 means shuffling changed nothing.
+        the data, 0.0 means resampling changed nothing.
         """
         p = np.asarray(prices, dtype=float).ravel()
         n_sims = n_sims or self.n_sims
@@ -165,11 +245,19 @@ class MonteCarlo:
         log_returns = np.diff(np.log(p))
         if log_returns.size < min_observations:
             raise ValueError("price series too short for the shuffle test")
+        block = None
+        if block_shuffle:
+            if block_size is not None and int(block_size) < 1:
+                raise ValueError("block_size must be >= 1")
+            block = int(block_size) if block_size is not None \
+                else self._default_block(log_returns.size)
+            block = int(min(block, log_returns.size))
         rng = np.random.default_rng(self.seed)
         sims = np.empty(n_sims)
         for i in range(n_sims):
-            path = p[0] * np.exp(np.concatenate(
-                [[0.0], np.cumsum(rng.permutation(log_returns))]))
+            shuffled = self.resample_log_returns(log_returns, block_shuffle=block_shuffle,
+                                                 block_size=block, rng=rng)
+            path = p[0] * np.exp(np.concatenate([[0.0], np.cumsum(shuffled)]))
             try:
                 sims[i] = sharpe_ratio(as_returns(strategy.run(path)), self.periods_per_year)
             except ValueError:
@@ -189,6 +277,8 @@ class MonteCarlo:
             "shuffled_sharpe_p95": float(np.quantile(sims, 0.95)),
             "fraction_shuffled_above_original": float(np.mean(sims >= observed)),
             "fraction_destroyed": destroyed,
+            "resampling": "moving_block" if block_shuffle else "iid_permutation",
+            "block_size": block,
             "n_sims": int(sims.size),
         }
 
